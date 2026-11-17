@@ -46,7 +46,7 @@ function ProductListing({ category, searchQuery, products }) {
     [categoryProducts],
   );
   const [priceRange, setPriceRange] = useState(priceBounds);
-  const [selectedBrands, setSelectedBrands] = useState(brands);
+  const [selectedBrands, setSelectedBrands] = useState([]);
   const [selectedDiscounts, setSelectedDiscounts] = useState([]);
   const [sortBy, setSortBy] = useState("featured");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -59,7 +59,7 @@ function ProductListing({ category, searchQuery, products }) {
 
       return product.price >= priceRange.min
         && product.price <= priceRange.max
-        && selectedBrands.includes(product.brand)
+        && (selectedBrands.length === 0 || selectedBrands.includes(product.brand))
         && (!searchQuery || `${product.name} ${product.brand}`.toLowerCase().includes(searchQuery))
         && (selectedDiscounts.length === 0 || selectedDiscounts.some((threshold) => discount >= threshold));
     });
@@ -84,7 +84,7 @@ function ProductListing({ category, searchQuery, products }) {
 
   function clearFilters() {
     setPriceRange(priceBounds);
-    setSelectedBrands(brands);
+    setSelectedBrands([]);
     setSelectedDiscounts([]);
   }
 
