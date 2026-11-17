@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
+import { fetchApi } from "../data/api";
 
 const contactEmail = "globex@example.com";
 const contactPhone = "+91 1234567890";
@@ -9,16 +10,35 @@ export default function Contact() {
 
   const emptyFormData = { name: "", email: "", subject: "", message: "" };
   const [formData, setFormData] = useState(emptyFormData);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  // const [submitted, setSubmitted] = useState(false);
 
   function handleChange(event) {
     const { name, value } = event.target;
     setFormData((currentFormData) => ({ ...currentFormData, [name]: value }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    console.log(formData);
-    setFormData(emptyFormData);
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    setSubmitError("");
+    // setSubmitted(false);
+    try {
+      await fetchApi(`${import.meta.env.VITE_API_URL}/api/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+      setFormData(emptyFormData);
+      // setSubmitted(true);
+    } catch (error) {
+      setSubmitError(error.message || "Could not send your message. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -88,8 +108,9 @@ export default function Contact() {
                   value={formData.message} onChange={handleChange}
                   className="w-full resize-y rounded-lg border border-[#dedede] px-3.5 py-3 text-sm outline-none transition focus:border-[#00071b] focus:ring-2 focus:ring-[#00071b]/10" />
               </div>
-              <button type="submit" className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#00071b] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#17213a] focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-[#00071b] sm:w-auto">
-                Send message
+              {submitError && <p role="alert" className="text-sm text-red-700">{submitError}</p>}
+              <button type="submit" disabled={isSubmitting} className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#00071b] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#17213a] focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-[#00071b] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">
+                {isSubmitting ? "Sending..." : "Send message"}
               </button>
             </form>
           </div>
