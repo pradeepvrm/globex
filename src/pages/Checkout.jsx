@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import useLocalStorage from "../data/useLocalStorage";
 import { fetchApi } from "../data/api";
 import { useAuth } from "../auth/AuthContext";
+import { loadRazorpay } from "../utils/razorpay.js"
 
 const formatPrice = (amount) => `Rs. ${amount.toLocaleString("en-IN")}`;
 
@@ -53,13 +54,7 @@ function CheckoutContent({ isModal, user, storageKey, onClose }) {
     };
   }, [onClose]);
 
-  async function placeOrder(event) {
-    event.preventDefault();
-    setSubmitError("");
-    if (items.length === 0) {
-      setSubmitError("Add an item to your cart before placing an order.");
-      return;
-    }
+  async function saveOrder() {
     const order = {
       id: `GBX-${Date.now().toString(36).toUpperCase()}`,
       userId: user.id,
@@ -73,18 +68,84 @@ function CheckoutContent({ isModal, user, storageKey, onClose }) {
       total,
     };
 
+    const savedOrder = await fetchApi(`${import.meta.env.VITE_API_URL}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(order),
+    });
+    setItems([]);
+    setPlacedOrder(savedOrder);
+  }
+
+  async function placeOrder(event) {
+    event.preventDefault();
+    setSubmitError("");
+    if (isSubmitting) return;
+    if (items.length === 0) {
+      setSubmitError("Add an item to your cart before placing an order.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const savedOrder = await fetchApi(`${import.meta.env.VITE_API_URL}/api/orders`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(order),
+      if (paymentMethod === "cod") {
+        await saveOrder();
+        setIsSubmitting(false);
+        return;
+      }
+
+      const key = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      if (!key) {
+        throw new Error("Razorpay is not configured. Please try again later.");
+      }
+
+      const loaded = await loadRazorpay();
+      if (!loaded) {
+        throw new Error("Razorpay could not be loaded. Please try again.");
+      }
+
+      const razorpayOrder = await fetchApi(
+        `${import.meta.env.VITE_API_URL}/api/payments/create-order`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: total }),
+        },
+      );
+
+      const paymentObject = new window.Razorpay({
+        key,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        name: "Globex",
+        description: "Order Payment",
+        order_id: razorpayOrder.id,
+        handler: async (paymentResponse) => {
+          try {
+            await fetchApi(`${import.meta.env.VITE_API_URL}/api/payments/verify`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(paymentResponse),
+            });
+            await saveOrder();
+          } catch (error) {
+            setSubmitError(error.message || "Payment verification failed. Please contact support.");
+          } finally {
+            setIsSubmitting(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setIsSubmitting(false),
+        },
       });
-      setItems([]);
-      setPlacedOrder(savedOrder);
+
+      paymentObject.on("payment.failed", (response) => {
+        setSubmitError(response.error.description || "Payment failed. Please try again.");
+        setIsSubmitting(false);
+      });
+      paymentObject.open();
     } catch (error) {
-      setSubmitError(error.message || "Could not connect to the order service. Please try again.");
-    } finally {
+      setSubmitError(error.message || "Could not complete checkout. Please try again.");
       setIsSubmitting(false);
     }
   }
@@ -229,7 +290,7 @@ function CheckoutContent({ isModal, user, storageKey, onClose }) {
               {storageError && <p role="alert" className="mt-2 text-xs text-[#b42318]">{storageError}</p>}
 
               <button type="submit" disabled={itemCount === 0 || isSubmitting} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#00071b] px-4 text-sm font-semibold text-white transition hover:bg-[#17213a] focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-[#00071b] disabled:cursor-not-allowed disabled:bg-[#a5a9b1]">
-                {isSubmitting ? "Saving order..." : `Place order · ${formatPrice(total)}`}
+                {isSubmitting ? (paymentMethod === "cod" ? "Saving order..." : "Processing payment...") : `Place order · ${formatPrice(total)}`}
                 <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                   <path d="M3.5 10h13m-5-5 5 5-5 5" />
                 </svg>
