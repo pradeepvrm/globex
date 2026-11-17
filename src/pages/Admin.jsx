@@ -27,6 +27,10 @@ export default function Admin() {
   const [ordersForUser, setOrdersForUser] = useState(null);
   const [userOrdersLoading, setUserOrdersLoading] = useState(false);
   const [stats, setStats] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [orderItems, setOrderItems] = useState([]);
+  const [orderItemsLoading, setOrderItemsLoading] = useState(false);
+  const [orderItemsError, setOrderItemsError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +78,39 @@ export default function Admin() {
       cancelled = true;
     };
   }, [token]);
+
+  useEffect(() => {
+    if (!selectedOrder) return undefined;
+
+    const controller = new AbortController();
+    const loadOrderItems = async () => {
+      setOrderItems([]);
+      setOrderItemsError("");
+      setOrderItemsLoading(true);
+
+      try {
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/admin/orders/${selectedOrder.id}/items`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          },
+        );
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.msg || "Could not load order items.");
+        setOrderItems(body.data || []);
+      } catch (loadError) {
+        if (!controller.signal.aborted) {
+          setOrderItemsError(loadError.message || "Could not load order items.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setOrderItemsLoading(false);
+      }
+    };
+
+    loadOrderItems();
+    return () => controller.abort();
+  }, [selectedOrder, token]);
 
   const handleStatusChange = async (orderNumber, status) => {
     setSavingId(orderNumber);
@@ -268,7 +305,21 @@ export default function Admin() {
                       <td className="px-5 py-4 text-[#657087]">{formatDate(order.placedAt)}</td>
                       <td className="px-5 py-4 text-[#657087]">{order.userId}</td>
                       <td className="px-5 py-4 text-[#657087]">
-                        {(order.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)}
+                        <div className="flex items-center gap-2">
+                          <span>{(order.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            aria-label={`View items for order ${order.id}`}
+                            title="View order items"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#657087] transition hover:bg-[#eef2f8] hover:text-[#172238] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#385583]"
+                          >
+                            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                              <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z" />
+                              <circle cx="12" cy="12" r="2.5" />
+                            </svg>
+                          </button>
+                        </div>
                       </td>
                       <td className="px-5 py-4 font-semibold text-[#172238]">{formatPrice(order.total)}</td>
                       <td className="px-5 py-4 sm:pr-6">
@@ -301,6 +352,77 @@ export default function Admin() {
           )}
         </section>
       </main>
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-100 flex items-center justify-center overflow-y-auto bg-[#101828]/45 p-3 backdrop-blur-[3px] sm:p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedOrder(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="order-items-title"
+            className="my-auto max-h-[calc(100vh-1.5rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#e8e8e8] bg-white p-5 shadow-[0_24px_90px_rgba(13,22,41,0.25)] sm:max-h-[calc(100vh-2.5rem)] sm:p-7"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h2 id="order-items-title" className="text-lg font-semibold text-[#172238]">
+                  Items in order #{selectedOrder.id}
+                </h2>
+                <p className="mt-1 text-sm text-[#8993a5]">
+                  {selectedOrder.items?.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} items · {formatPrice(selectedOrder.total)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                aria-label="Close order items"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#657087] transition hover:bg-[#f1f4f9] hover:text-[#172238]"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+
+            {orderItemsError && (
+              <p role="alert" className="mb-4 rounded-xl border border-[#fecdca] bg-[#fef3f2] px-4 py-3 text-sm text-[#b42318]">
+                {orderItemsError}
+              </p>
+            )}
+            {orderItemsLoading ? (
+              <p className="py-12 text-center text-sm text-[#657087]">Loading order items...</p>
+            ) : orderItems.length === 0 ? (
+              <p className="py-12 text-center text-sm text-[#657087]">No items found for this order.</p>
+            ) : (
+              <ul className="divide-y divide-[#edf0f5]">
+                {orderItems.map((item, index) => (
+                  <li key={`${item.id}-${item.size}-${index}`} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
+                    {item.image ? (
+                      <img
+                        src={item.image}
+                        alt={item.imageAlt || item.name}
+                        className="h-16 w-12 shrink-0 rounded-lg bg-[#f1f4f9] object-cover"
+                      />
+                    ) : (
+                      <div aria-hidden="true" className="h-16 w-12 shrink-0 rounded-lg bg-[#f1f4f9]" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-[#172238]">{item.name}</p>
+                      <p className="mt-1 text-xs text-[#8993a5]">
+                        {[item.brand, item.size && `Size ${item.size}`].filter(Boolean).join(" · ") || "—"}
+                      </p>
+                      <p className="mt-1 text-xs text-[#657087]">{formatPrice(item.price)} × {item.quantity}</p>
+                    </div>
+                    <p className="shrink-0 text-sm font-semibold text-[#172238]">
+                      {formatPrice(Number(item.price) * Number(item.quantity))}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
     </>
   );
 }
