@@ -160,6 +160,7 @@ function OrderItem({ item, canReview }) {
   const [hasReview, setHasReview] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState("");
 
   async function openReview() {
@@ -205,6 +206,23 @@ function OrderItem({ item, canReview }) {
     }
   }
 
+  async function deleteReview() {
+    setIsDeleting(true);
+    setError("");
+    try {
+      await fetchApi(`${apiBaseUrl}/api/products/${item.id}/reviews/mine`, {
+        method: "DELETE",
+      });
+      setHasReview(false);
+      setReview({ rating: 0, title: "", body: "" });
+      setIsReviewOpen(false);
+    } catch (deleteError) {
+      setError(deleteError.message || "Could not delete your review.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   return (
     <li>
       <div className="flex flex-wrap items-center gap-3 px-4 py-4 sm:px-5">
@@ -227,7 +245,7 @@ function OrderItem({ item, canReview }) {
           <section role="dialog" aria-modal="true" aria-labelledby={`review-title-${item.id}`} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-[0_24px_90px_rgba(13,22,41,0.25)] sm:p-8">
             <header className="flex items-start justify-between gap-4">
               <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#858b98]">Order review</p><h2 id={`review-title-${item.id}`} className="mt-1 text-xl font-bold text-[#101828]">{hasReview ? "Update your review" : "Review this product"}</h2><p className="mt-2 text-sm text-[#667085]">{item.name}</p></div>
-              <button type="button" onClick={() => setIsReviewOpen(false)} disabled={isSaving} aria-label="Close review form" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#667085] hover:bg-[#f2f4f7] disabled:opacity-50"><svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+              <button type="button" onClick={() => setIsReviewOpen(false)} disabled={isSaving || isDeleting} aria-label="Close review form" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#667085] hover:bg-[#f2f4f7] disabled:opacity-50"><svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
             </header>
             {isLoading ? <p className="py-10 text-center text-sm text-[#667085]">Loading your review…</p> : (
               <form onSubmit={submitReview} className="mt-6 space-y-4">
@@ -240,7 +258,10 @@ function OrderItem({ item, canReview }) {
                 <div><label htmlFor={`review-heading-${item.id}`} className="mb-1.5 block text-sm font-semibold text-[#344054]">Title <span className="font-normal text-[#667085]">(optional)</span></label><input id={`review-heading-${item.id}`} maxLength={120} value={review.title} onChange={(event) => setReview((current) => ({ ...current, title: event.target.value }))} className="h-11 w-full rounded-lg border border-[#d0d5dd] px-3 text-sm outline-none focus:border-[#667085] focus:ring-2 focus:ring-[#101828]/10" /></div>
                 <div><label htmlFor={`review-body-${item.id}`} className="mb-1.5 block text-sm font-semibold text-[#344054]">Your review</label><textarea id={`review-body-${item.id}`} required minLength={1} maxLength={3000} rows={4} value={review.body} onChange={(event) => setReview((current) => ({ ...current, body: event.target.value }))} className="w-full rounded-lg border border-[#d0d5dd] px-3 py-2.5 text-sm outline-none focus:border-[#667085] focus:ring-2 focus:ring-[#101828]/10" /></div>
                 {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700">{error}</p>}
-                <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setIsReviewOpen(false)} disabled={isSaving} className="min-h-11 rounded-lg border border-[#d0d5dd] px-4 text-sm font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:opacity-50">Cancel</button><button type="submit" disabled={isSaving || !review.rating} className="min-h-11 rounded-lg bg-[#00071b] px-5 text-sm font-semibold text-white hover:bg-[#17213a] disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? "Saving…" : hasReview ? "Update review" : "Submit review"}</button></div>
+                <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-between">
+                  {hasReview ? <button type="button" onClick={deleteReview} disabled={isSaving || isDeleting} className="min-h-11 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{isDeleting ? "Deleting…" : "Delete review"}</button> : <span />}
+                  <div className="flex flex-col-reverse gap-3 sm:flex-row"><button type="button" onClick={() => setIsReviewOpen(false)} disabled={isSaving || isDeleting} className="min-h-11 rounded-lg border border-[#d0d5dd] px-4 text-sm font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:opacity-50">Cancel</button><button type="submit" disabled={isSaving || isDeleting || !review.rating} className="min-h-11 rounded-lg bg-[#00071b] px-5 text-sm font-semibold text-white hover:bg-[#17213a] disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? "Saving…" : hasReview ? "Update review" : "Submit review"}</button></div>
+                </div>
               </form>
             )}
           </section>
